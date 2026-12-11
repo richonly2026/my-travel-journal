@@ -149,10 +149,39 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
  if(b.dataset.connectBooking){const booking=state.bookings.find(x=>x.id===b.dataset.connectBooking);actionDialog('예약을 일정에 연결',field('date','연결 날짜',booking.linkedDate||booking.checkin||selected||dates[0],'text',dates)+field('eventId','기존 일정 또는 새 일정','', 'text',[['','새 연결 일정'],...state.events.map(x=>[x.id,`${x.date||'날짜 미정'} · ${x.title}`])]),values=>{const next=clone(),existing=next.events.find(x=>x.reservationId===booking.id&&x.date===values.date);if(existing&&existing.id!==values.eventId)throw Error('이 날짜에는 이미 연결되어 있습니다. 기존 연결 일정을 선택해 주세요.');if(values.eventId){const event=next.events.find(x=>x.id===values.eventId);if(event.reservationId&&event.reservationId!==booking.id)throw Error('이 일정에는 다른 예약이 연결되어 있습니다.');if(!bookingMatches(event,booking)&&!confirm('일정 유형과 예약 유형이 다릅니다. 이 예약을 연결할까요?'))return false;event.reservationId=booking.id;event.date=values.date;}else next.events.push({id:crypto.randomUUID(),title:booking.title,city:booking.city,date:values.date,category:'기타',reservationId:booking.id,order:Date.now()});if(!commit(next))return false;selected=values.date;location.hash='itinerary';render();});}
 });
 
+const updateViewKey='europe-journal.update-view';
+function captureView(){
+ return {hash:location.hash,selected,scrollX:window.scrollX,scrollY:window.scrollY,dateScroll:$('.dates')?.scrollLeft,
+  openDetails:[...document.querySelectorAll('#main details')].flatMap((detail,index)=>detail.open?[index]:[])};
+}
+function restoreView(snapshot){
+ if(snapshot?.hash!==location.hash||snapshot.selected!==selected)return;
+ const details=document.querySelectorAll('#main details');
+ for(const index of snapshot.openDetails)if(details[index])details[index].open=true;
+ const strip=$('.dates');
+ if(strip&&Number.isFinite(snapshot.dateScroll))strip.scrollLeft=snapshot.dateScroll;
+ window.scrollTo(snapshot.scrollX,snapshot.scrollY);
+}
+let updateView;
+try{
+ const snapshot=JSON.parse(sessionStorage.getItem(updateViewKey));
+ sessionStorage.removeItem(updateViewKey);
+ if(snapshot?.hash===location.hash&&(snapshot.selected===''||dates.includes(snapshot.selected))&&
+  Array.isArray(snapshot.openDetails)&&Number.isFinite(snapshot.scrollX)&&Number.isFinite(snapshot.scrollY)){
+  updateView=snapshot;
+  selected=snapshot.selected;
+ }
+}catch{}
 render();status();if(blocked)toast('저장 데이터 오류: 설정에서 원본을 백업해 주세요.');
-installSafeUpdates(()=>syncUpdateBlocked()||[...taskDrafts.values()].some(d=>d.text?.length));
+if(updateView)requestAnimationFrame(()=>restoreView(updateView));
+installSafeUpdates(()=>syncUpdateBlocked()||[...taskDrafts.values()].some(d=>d.text?.length),()=>{
+ try{sessionStorage.setItem(updateViewKey,JSON.stringify(captureView()));return true;}catch{return false;}
+});
 
-initializeSync(()=>{if(!$('#editor').open){try{state=read();render();status();}catch{blocked=true;status();}}});
+initializeSync(()=>{if(!$('#editor').open){try{
+ const snapshot=captureView();
+ state=read();render();restoreView(snapshot);status();
+}catch{blocked=true;status();}}});
 $('#editor').addEventListener('close',()=>{try{state=read();render();status();}catch{blocked=true;status();}});
 
 function inlineTask(kind,id,heading=''){const key=kind+':'+id,d=taskDrafts.get(key)||{open:false,text:'',error:''};return `<div class="inline-task ${heading?'inline-task-compact':''}" data-inline-task="${esc(key)}" data-task-kind="${kind}" data-task-id="${esc(id)}">${heading?`<div class="inline-task-heading"><h4>${esc(heading)}</h4><button type="button" data-inline-open aria-label="할 일 입력 열기 또는 취소" aria-expanded="${d.open}">+</button></div>`:'<button type="button" data-inline-open>+ 할 일</button>'}<div class="inline-task-entry" ${d.open?'':'hidden'}>${kind==='checks'?'<select aria-label="카테고리 선택" data-task-group>'+checkCategories().map(g=>'<option '+(d.group===g?'selected':'')+'>'+esc(g)+'</option>').join('')+'</select><button type="button" data-new-category>+ 새 카테고리</button>':''}<input aria-label="할 일 입력" placeholder="할 일 입력" maxlength="300" value="${esc(d.text)}"><button type="button" data-inline-save aria-label="할 일 저장">✓</button><p role="status">${esc(d.error)}</p></div></div>`;}
